@@ -1,7 +1,5 @@
 import json
 
-from display.compose import compose_card
-
 from requests.intake import (
     bind_operation_number, check_operation_number, read_operation_number, settle_deferred_request,
 )
@@ -64,12 +62,6 @@ def _start_attempt(connection, number, card):
         _set_dispatch(connection, number, 'empty')
         return None
     members = selection.members
-    if existing is None:
-        cached = connection.execute(
-            'SELECT members FROM card_previews WHERE card = ?', (card,)
-        ).fetchone()
-        if cached is not None:
-            members = json.loads(cached['members']) or members
     cursor = connection.execute(
         "INSERT INTO console_attempts (number, envelope) VALUES (?, '')", (number,)
     )
@@ -148,10 +140,7 @@ def apply_screen_outcome(store, envelope, outcome):
                 _settle_edits(connection, envelope['card'], displayed=False)
                 return read_dispatch(connection, number)
             if outcome.get('status') == 'lit' and _matching_emission(envelope, outcome.get('emission')):
-                selection = select_effective_members(connection, envelope['card'])
-                composed = compose_card(selection.members)
-                emission = {**outcome['emission'], 'words': composed.words, 'coverage': composed.coverage}
-                _confirm_emission(connection, emission)
+                _confirm_emission(connection, outcome['emission'])
                 return read_dispatch(connection, number)
         connection.execute(
             'INSERT OR IGNORE INTO delivery_uncertainties (attempt) VALUES (?)', (envelope['attempt'],)

@@ -21,6 +21,12 @@ CREATE TABLE IF NOT EXISTS screen_deliveries (
     signature TEXT NOT NULL,
     sequence INTEGER NOT NULL REFERENCES emissions(sequence)
 );
+CREATE TABLE IF NOT EXISTS screen_unlit_attempts (
+    attempt INTEGER PRIMARY KEY CHECK (attempt > 0),
+    dispatch TEXT NOT NULL,
+    card TEXT NOT NULL,
+    signature TEXT NOT NULL
+);
 '''
 
 

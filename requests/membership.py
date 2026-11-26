@@ -1,4 +1,3 @@
-import json
 from dataclasses import dataclass
 
 from catalog.versions import load_wordbook
@@ -16,9 +15,7 @@ class MemberSelection:
 def read_card_gate(connection, card):
     row = connection.execute(
         '''SELECT EXISTS(SELECT 1 FROM confirmed_emissions WHERE card = ?) AS lit,
-                  EXISTS(SELECT 1 FROM dispatches d JOIN delivery_uncertainties u
-                         ON u.attempt = d.attempt
-                         WHERE d.card = ? AND d.status = 'pending') AS busy''',
+                  EXISTS(SELECT 1 FROM dispatches WHERE card = ? AND status = 'pending') AS busy''',
         (card, card),
     ).fetchone()
     if row['lit']:
@@ -44,15 +41,9 @@ def select_effective_members(connection, card):
 
 def preview_card(store, card):
     identifier(card, 'card')
-    with store.write() as connection:
+    with store.read() as connection:
         selection = select_effective_members(connection, card)
         gate = read_card_gate(connection, card)
-        if gate == 'editable':
-            connection.execute(
-                'INSERT INTO card_previews (card, members) VALUES (?, ?) '
-                'ON CONFLICT(card) DO UPDATE SET members = excluded.members',
-                (card, json.dumps(selection.members)),
-            )
     composed = compose_card(selection.members)
     return {
         'status': 'preview',

@@ -40,16 +40,28 @@ def delivery_signature(envelope):
     return hashlib.sha256(encoded).hexdigest()
 
 
-def find_attempt(connection, envelope, signature):
+def settled_attempt(connection, envelope, signature):
     row = connection.execute(
         'SELECT * FROM screen_deliveries WHERE attempt = ?', (envelope['attempt'],)
     ).fetchone()
-    if row is not None and row['signature'] != signature:
-        raise AttemptConflict('attempt already binds a different delivery')
-    return row
+    if row is not None:
+        if row['signature'] != signature:
+            raise AttemptConflict('attempt already binds a different delivery')
+        return 'lit', row
+    row = connection.execute(
+        'SELECT * FROM screen_unlit_attempts WHERE attempt = ?', (envelope['attempt'],)
+    ).fetchone()
+    if row is not None:
+        if row['signature'] != signature:
+            raise AttemptConflict('attempt already binds a different delivery')
+        return 'not_lit', row
+    return None
 
 
-def attempt_outcome(connection, row):
+def attempt_outcome(connection, envelope, settled):
+    kind, row = settled
+    if kind == 'not_lit':
+        return {'status': 'not_lit', 'attempt': envelope['attempt']}
     return {
         'status': 'lit', 'attempt': row['attempt'],
         'emission': load_emission(connection, row['sequence']).as_dict(),
@@ -61,13 +73,21 @@ def record_lit_attempt(connection, envelope, signature, emission):
         'INSERT INTO screen_deliveries (attempt, dispatch, card, signature, sequence) VALUES (?, ?, ?, ?, ?)',
         (envelope['attempt'], envelope['dispatch'], envelope['card'], signature, emission.sequence),
     )
-    return find_attempt(connection, envelope, signature)
+
+
+def record_unlit_attempt(connection, envelope, signature):
+    connection.execute(
+        '''INSERT OR IGNORE INTO screen_unlit_attempts (attempt, dispatch, card, signature)
+           VALUES (?, ?, ?, ?)''',
+        (envelope['attempt'], envelope['dispatch'], envelope['card'], signature),
+    )
 
 
 def settle_attempt(store, envelope):
     signature = delivery_signature(envelope)
-    with store.read() as connection:
-        row = find_attempt(connection, envelope, signature)
-        if row is None:
+    with store.write() as connection:
+        settled = settled_attempt(connection, envelope, signature)
+        if settled is None:
+            record_unlit_attempt(connection, envelope, signature)
             return {'status': 'not_lit', 'attempt': envelope['attempt']}
-        return attempt_outcome(connection, row)
+        return attempt_outcome(connection, envelope, settled)
